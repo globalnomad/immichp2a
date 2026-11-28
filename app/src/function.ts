@@ -2,6 +2,7 @@ import { Link, LinkConfig, Config } from './types'
 import {
   addAssetsToAlbum,
   AssetResponseDto,
+  getAllPeople,
   getMyUser,
   IdsFilter,
   removeAssetFromAlbum,
@@ -13,6 +14,12 @@ import path from 'path'
 
 /** Maximum number of assets in one search page, and in one add-to-album request */
 const PAGE_SIZE = 1000
+
+/** Number of people in one page of the people list */
+const PEOPLE_PAGE_SIZE = 500
+
+/** A `personIds` value of `["*"]` matches every named person who is not hidden */
+const WILDCARD = '*'
 
 export class PersonToAlbum {
   config: Config
@@ -47,10 +54,14 @@ export class PersonToAlbum {
     // The logic makes no difference for one person, so it is only necessary for two or more
     const logic = config.logic ?? (personIds.length === 1 ? 'OR' : undefined)
     const excludePersonIds = config.excludePersonIds ?? []
+    const wildcard = personIds.includes(WILDCARD)
 
     if (!config.albumId) throw new Error('Invalid link: albumId is missing')
     if (!personIds.length) throw new Error('Invalid link: personIds is empty')
     if (logic !== 'AND' && logic !== 'OR') throw new Error(`Invalid link: set logic to AND or OR, not ${logic}`)
+    if (wildcard && personIds.length > 1) throw new Error(`Invalid link: "${WILDCARD}" must be the only value in personIds`)
+    // AND would need every person in the same photo, so it is never what a wildcard means
+    if (wildcard && logic === 'AND') throw new Error(`Invalid link: use logic OR with "${WILDCARD}"`)
     const overlap = personIds.filter(id => excludePersonIds.includes(id))
     if (overlap.length) throw new Error(`Invalid link: ${overlap.join(', ')} is in personIds and excludePersonIds`)
 
@@ -61,14 +72,47 @@ export class PersonToAlbum {
       logic,
       excludePersonIds,
       noOtherPeople: config.noOtherPeople === true,
-      removeUnmatched: config.removeUnmatched === true
+      removeUnmatched: config.removeUnmatched === true,
+      wildcard
     }
+  }
+
+  /**
+   * Normalise a config link and expand a wildcard. Throws if the link is invalid,
+   * or if the people list cannot be read.
+   */
+  async resolveLink (config: LinkConfig): Promise<Link> {
+    const link = this.normaliseLink(config)
+    if (!link.wildcard) return link
+    const personIds = (await this.getNamedPeople()).filter(id => !link.excludePersonIds.includes(id))
+    // An empty list would make every asset in the album look unmatched, so stop instead
+    if (!personIds.length) throw new Error('Wildcard link: Immich returned no named people who are not hidden or excluded')
+    return { ...link, personIds }
+  }
+
+  /**
+   * Get the IDs of every person who has a name and is not hidden
+   */
+  async getNamedPeople () {
+    const ids: string[] = []
+    let page = 1
+    let hasNextPage: boolean | undefined
+    do {
+      const res = await getAllPeople({ withHidden: false, page, size: PEOPLE_PAGE_SIZE })
+      for (const person of res.people) {
+        if (!person.isHidden && person.name?.trim()) ids.push(person.id)
+      }
+      hasNextPage = res.hasNextPage
+      page++
+    } while (hasNextPage)
+    return ids
   }
 
   async processLink (config: LinkConfig) {
     if (config.description) console.log(`=== ${config.description} ===`)
-    const link = this.normaliseLink(config)
-    console.log(`Adding ${link.logic} of people ${link.personIds.join(', ')} to album ${link.albumId}`)
+    const link = await this.resolveLink(config)
+    const people = link.wildcard ? `all ${link.personIds.length} named people` : `people ${link.personIds.join(', ')}`
+    console.log(`Adding ${link.logic} of ${people} to album ${link.albumId}`)
 
     const personIds: IdsFilter = link.logic === 'AND' ? { all: link.personIds } : { any: link.personIds }
     if (link.excludePersonIds.length) personIds.none = link.excludePersonIds
@@ -120,14 +164,17 @@ export class PersonToAlbum {
     for (const albumId of albumIds) {
       console.log(`Removing unmatched assets from album ${albumId}`)
       try {
-        // An invalid link throws here, and the album is then left as it is
-        const links = configs.filter(x => x.albumId === albumId).map(x => this.normaliseLink(x))
+        // An invalid link, or a wildcard that cannot be expanded, throws here, and the album is then left as it is
+        const links: Link[] = []
+        for (const config of configs.filter(x => x.albumId === albumId)) links.push(await this.resolveLink(config))
 
         /*
         A person ID stops matching when the person is merged or face recognition is reset.
         The album would then lose all the photos of that person, so do nothing instead.
+        A wildcard link is not checked: its IDs come from the current people list, and some
+        named people can have no assets.
         */
-        const missing = await this.findPeopleWithNoAssets(links.flatMap(x => x.personIds))
+        const missing = await this.findPeopleWithNoAssets(links.filter(x => !x.wildcard).flatMap(x => x.personIds))
         if (missing.length) {
           console.log(` - Skipped: no assets found for people ${missing.join(', ')}. Check the person IDs.`)
           continue

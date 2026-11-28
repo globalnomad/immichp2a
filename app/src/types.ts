@@ -17,6 +17,7 @@ export type Logic = 'AND' | 'OR'
 export interface LinkConfig {
   description?: string;
   albumId: string;
+  /** Person IDs to match, or `["*"]` for every named person who is not hidden */
   personIds?: string[];
   /** Old single-person field. `normaliseLink` changes it to `personIds`. */
   personId?: string;
@@ -37,4 +38,6 @@ export interface Link {
   excludePersonIds: string[];
   noOtherPeople: boolean;
   removeUnmatched: boolean;
+  /** True when `personIds` is `["*"]`. `expandWildcard` changes it to the real person IDs. */
+  wildcard: boolean;
 }

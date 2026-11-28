@@ -66,7 +66,7 @@ Alternatively, you can add the configuration inline in your `docker-compose.yml`
 | Field | Required | Default | Meaning |
 |---|---|---|---|
 | `albumId` | Yes | | The album to add photos to. |
-| `personIds` | Yes | | A list of one or more person IDs. |
+| `personIds` | Yes | | A list of one or more person IDs, or `["*"]` for everyone. See below. |
 | `logic` | With 2+ people | | `AND` needs every person in the photo. `OR` needs at least one of them. Required when `personIds` has more than one person. |
 | `excludePersonIds` | No | `[]` | Photos containing any of these people are not added. |
 | `noOtherPeople` | No | `false` | When `true`, photos containing anyone not in `personIds` are not added. |
@@ -77,6 +77,28 @@ Alternatively, you can add the configuration inline in your `docker-compose.yml`
 - You can point two links at the same album to combine different rules.
 - `noOtherPeople` only counts faces that have been assigned to a person. Unnamed faces and hidden people do not block a photo.
 - Photos are only ever added to an album, never removed, unless you set `removeUnmatched`.
+
+### Everyone except some people
+
+Set `"personIds": ["*"]` to match every person who has a name and is not hidden. Use `excludePersonIds` to leave
+people out:
+
+```json
+{
+  "description": "Everyone except Joe",
+  "albumId": "Shared album ID",
+  "personIds": ["*"],
+  "logic": "OR",
+  "excludePersonIds": ["Joe's person ID"]
+}
+```
+
+- The list of people is read again on every run, so people you name later are added automatically.
+- `"*"` must be the only value in `personIds`, and `logic` must be `OR`.
+- The API key also needs the `person.read` permission.
+- With `removeUnmatched`, a photo is removed when none of its people are named and visible any more. For example,
+  hiding a person removes the photos where they were the only named person.
+- If the list of people is empty, or cannot be read, the link is skipped and nothing is removed.
 
 ### Removing photos that no longer match
 
@@ -100,7 +122,7 @@ Set `"removeUnmatched": true` on a link to keep its album in sync. This is usefu
 4. Go to API Keys
 5. Click **New API Key**
 6. Give it a name
-7. Add the permissions of `asset.read` and `albumAsset.create` (plus `albumAsset.delete` and `user.read` if you use `removeUnmatched`)
+7. Add the permissions of `asset.read` and `albumAsset.create` (plus `albumAsset.delete` and `user.read` if you use `removeUnmatched`, and `person.read` if you use `"*"`)
 8. Click **Create**
 9. Copy the new API key and put it in your config file 
 

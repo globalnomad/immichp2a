@@ -23,6 +23,8 @@ export interface LinkConfig {
   personId?: string;
   logic?: Logic;
   excludePersonIds?: string[];
+  /** File extensions to leave out, such as `.cr3`. Upper and lower case are treated the same. */
+  excludeExtensions?: string[];
   noOtherPeople?: boolean;
   removeUnmatched?: boolean;
 }
@@ -36,6 +38,8 @@ export interface Link {
   personIds: string[];
   logic: Logic;
   excludePersonIds: string[];
+  /** Lower case, each starting with a dot */
+  excludeExtensions: string[];
   noOtherPeople: boolean;
   removeUnmatched: boolean;
   /** True when `personIds` is `["*"]`. `expandWildcard` changes it to the real person IDs. */

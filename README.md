@@ -69,6 +69,7 @@ Alternatively, you can add the configuration inline in your `docker-compose.yml`
 | `personIds` | Yes | | A list of one or more person IDs, or `["*"]` for everyone. See below. |
 | `logic` | With 2+ people | | `AND` needs every person in the photo. `OR` needs at least one of them. Required when `personIds` has more than one person. |
 | `excludePersonIds` | No | `[]` | Photos containing any of these people are not added. |
+| `excludeExtensions` | No | `[]` | Files with these extensions are not added, for example `[".cr2", ".cr3"]` to leave out RAW files. Upper and lower case are treated the same. |
 | `noOtherPeople` | No | `false` | When `true`, photos containing anyone not in `personIds` are not added. |
 | `removeUnmatched` | No | `false` | When `true`, photos that no longer match are removed from the album. See below. |
 | `description` | No | | Text shown in the log. |
@@ -113,6 +114,7 @@ Set `"removeUnmatched": true` on a link to keep its album in sync. This is usefu
 - If a person ID in the album's links has no photos at all (for example, after you merge two people), nothing is
   removed and a warning is logged. Fix the person ID in your config.
 - Photos that only fail the `noOtherPeople` check are not removed.
+- Files with an extension in `excludeExtensions` are removed.
 
 ### Create an API key
 

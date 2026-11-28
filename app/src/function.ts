@@ -55,6 +55,10 @@ export class PersonToAlbum {
     const logic = config.logic ?? (personIds.length === 1 ? 'OR' : undefined)
     const excludePersonIds = config.excludePersonIds ?? []
     const wildcard = personIds.includes(WILDCARD)
+    const excludeExtensions = (config.excludeExtensions ?? []).map(ext => {
+      const clean = String(ext).trim().toLowerCase()
+      return clean.startsWith('.') ? clean : '.' + clean
+    })
 
     if (!config.albumId) throw new Error('Invalid link: albumId is missing')
     if (!personIds.length) throw new Error('Invalid link: personIds is empty')
@@ -62,6 +66,7 @@ export class PersonToAlbum {
     if (wildcard && personIds.length > 1) throw new Error(`Invalid link: "${WILDCARD}" must be the only value in personIds`)
     // AND would need every person in the same photo, so it is never what a wildcard means
     if (wildcard && logic === 'AND') throw new Error(`Invalid link: use logic OR with "${WILDCARD}"`)
+    if (excludeExtensions.some(ext => ext === '.')) throw new Error('Invalid link: excludeExtensions has an empty value')
     const overlap = personIds.filter(id => excludePersonIds.includes(id))
     if (overlap.length) throw new Error(`Invalid link: ${overlap.join(', ')} is in personIds and excludePersonIds`)
 
@@ -71,6 +76,7 @@ export class PersonToAlbum {
       personIds,
       logic,
       excludePersonIds,
+      excludeExtensions,
       noOtherPeople: config.noOtherPeople === true,
       removeUnmatched: config.removeUnmatched === true,
       wildcard
@@ -118,7 +124,9 @@ export class PersonToAlbum {
     if (link.excludePersonIds.length) personIds.none = link.excludePersonIds
 
     const assets = await this.searchAll({ personIds, albumIds: { none: [link.albumId] } }, link.noOtherPeople)
-    const ids = this.applyNoOtherPeople(link, assets).map(x => x.id)
+    const ids = this.applyNoOtherPeople(link, assets)
+      .filter(asset => !this.hasExcludedExtension(link, asset))
+      .map(x => x.id)
 
     for (let i = 0; i < ids.length; i += PAGE_SIZE) {
       await addAssetsToAlbum({
@@ -180,10 +188,16 @@ export class PersonToAlbum {
           continue
         }
 
+        // The extension check is done here rather than by Immich, so every asset in the album is needed
+        const albumAssets = links.some(x => x.excludeExtensions.length)
+          ? await this.searchAll({ albumIds: { any: [albumId] } })
+          : []
+
         // An asset is removed only when every link of the album rejects it
         let ids: string[] | undefined
         for (const link of links) {
           const assets = await this.searchAll({ albumIds: { any: [albumId] }, or: this.unmatchedBranches(link) })
+          assets.push(...albumAssets.filter(x => this.hasExcludedExtension(link, x)))
           const unmatched = new Set(assets.filter(x => x.ownerId === userId).map(x => x.id))
           ids = ids ? ids.filter(id => unmatched.has(id)) : [...unmatched]
           if (!ids.length) break
@@ -215,6 +229,14 @@ export class PersonToAlbum {
       : [{ personIds: { none: link.personIds } }]
     if (link.excludePersonIds.length) branches.push({ personIds: { any: link.excludePersonIds } })
     return branches
+  }
+
+  /**
+   * Whether the asset's file name ends with one of the link's excluded extensions, in any case
+   */
+  hasExcludedExtension (link: Link, asset: AssetResponseDto) {
+    if (!link.excludeExtensions.length) return false
+    return link.excludeExtensions.includes(path.extname(asset.originalFileName ?? '').toLowerCase())
   }
 
   /**
